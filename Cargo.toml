@@ -143,3 +143,6 @@ strip = "symbols"
 [profile.dev]
 opt-level = 1
 panic = "abort"
+
+[features]
+moss = ["voxweb-client/moss"]

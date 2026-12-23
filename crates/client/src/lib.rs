@@ -171,7 +171,8 @@ pub async fn start() -> Result<(), JsValue> {
 
     // NEA session smoke path (?nea=<createSessionUrl>) — console-only,
     // does not touch the default game canvas/renderer. VW-003 Step 1.
-    if let Some(nea_url) = read_query_param("nea")
+    if !cfg!(feature = "moss")
+        && let Some(nea_url) = read_query_param("nea")
         && !nea_url.is_empty()
     {
         return crate::nea_smoke::run(&nea_url).await;
@@ -488,6 +489,37 @@ fn request_animation_frame(closure: &Closure<dyn FnMut()>) {
 fn render_frame(app: &Rc<RefCell<App>>) -> Result<(), String> {
     let dt = update_clock(app);
 
+    if cfg!(feature = "moss") {
+        let a = app.borrow();
+        let mode = match a.state {
+            AppState::InGame {
+                paused: false,
+                chat_open: false,
+            } => "play",
+            AppState::InGame { .. } => "menu",
+            AppState::Lobby => "lobby",
+            _ => "loading",
+        };
+        let canvas = &a.canvas;
+        if canvas.get_attribute("data-mode").as_deref() != Some(mode) {
+            let _ = canvas.set_attribute("data-mode", mode);
+        }
+        if mode == "lobby" {
+            let count = a.lobby_state.saved_worlds.len().to_string();
+            if canvas.get_attribute("data-count").as_ref() != Some(&count) {
+                let _ = canvas.set_attribute("data-count", &count);
+            }
+        }
+        if canvas.has_attribute("data-touch") {
+            a.input.borrow_mut().pointer_locked = mode == "play";
+        }
+        if let Some(g) = &a.game {
+            let slot = g.hotbar.selected.to_string();
+            if canvas.get_attribute("data-slot").as_ref() != Some(&slot) {
+                let _ = canvas.set_attribute("data-slot", &slot);
+            }
+        }
+    }
     // 同步 canvas 尺寸
     let (cw, ch) = {
         let app_borrow = app.borrow();
@@ -2132,6 +2164,8 @@ fn render_game_frame(
 
     // —— 7. egui HUD（Phase 6：含玩家列表 / 名牌 / 聊天浮窗 / 聊天框 / 暂停菜单） ——
     let pointer_locked = app.borrow().input.borrow().pointer_locked;
+    let touch = cfg!(feature = "moss") && app.borrow().canvas.has_attribute("data-touch");
+    let compact = cfg!(feature = "moss") && (touch || cw < 760 || ch < 480);
     // 本帧 egui 内可能触发的动作
     let mut chat_submission: Option<String> = None;
     let mut pause_exit_to_lobby = false;
@@ -2158,6 +2192,8 @@ fn render_game_frame(
             yaw_deg: g.camera.yaw.to_degrees(),
             pitch_deg: g.camera.pitch.to_degrees(),
             pointer_locked,
+            touch,
+            compact,
             loaded_chunks: g.chunk_loader.loaded.len(),
             mesh_pending: g.mesh_jobs.len(),
             mode: g.physics.mode,
@@ -2282,7 +2318,9 @@ fn render_game_frame(
                 draw_toast_notifications(ctx, &active_notifications);
             }
             // 2) 玩家列表
-            ui::players::draw_player_list(ctx, &player_list_entries);
+            if !compact {
+                ui::players::draw_player_list(ctx, &player_list_entries);
+            }
             // 3) 远端玩家名牌
             ui::players::draw_nameplates(ctx, &nameplate_entries, view_proj_for_np);
             // 4) 聊天最近消息浮窗（不论叠加层都显示）
@@ -2581,7 +2619,9 @@ fn render_game_frame(
 
         // 进入 InGame 后请求指针锁（必须在用户手势后；首次的"开始游戏"按钮点击算手势）
         if a.request_pointer_lock_next {
-            a.canvas.request_pointer_lock();
+            if !touch {
+                a.canvas.request_pointer_lock();
+            }
             a.request_pointer_lock_next = false;
         }
     }
@@ -2651,7 +2691,7 @@ fn pump_persistence(app: &Rc<RefCell<App>>) {
                 let in_flight = g.server.borrow().world.persistence.in_flight_len();
                 if dirty == 0 && in_flight == 0 {
                     g.save_now_requested = false;
-                    push_notification(&mut a, "Save complete");
+                    push_notification(&mut a, "No pending changes");
                 } else if in_flight > 0 {
                     // 正在写上一批，完成回调会继续推进 / 提示。
                 } else {
@@ -2797,7 +2837,7 @@ fn dispatch_actions(game: &mut Game, input: &InputState) {
     let cooldown = game.settings.min_action_interval_ms;
 
     // —— 挖（连续触发：held + 冷却）——
-    if input.break_held
+    if (input.break_held || (cfg!(feature = "moss") && input.break_just_pressed))
         && now - game.last_break_at_ms >= cooldown
         && let Some(hit) = game.current_hit
     {

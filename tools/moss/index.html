@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VoxWeb · Offline</title>
+<style>
+body{margin:0;background:#141924;color:white;font:16px system-ui;overflow-x:hidden;overscroll-behavior:none}
+canvas{display:block;width:100%;height:100vh;touch-action:pan-y}
+output{position:fixed;top:8px;left:8px;background:#162039;padding:10px;pointer-events:none}
+output:empty,#capture{display:none}
+canvas[data-mode=play][data-unlocked]:not([data-touch]) ~ #capture{
+  display:block;position:fixed;top:15%;left:50%;transform:translateX(-50%);
+  pointer-events:none;background:#10201fe6;padding:12px;border-radius:8px;text-align:center
+}
+canvas[data-mode=lobby]{min-height:var(--lobby,620px)}
+canvas[data-mode=menu]{min-height:330px}
+canvas[data-mode=play]{touch-action:none}
+#controls{display:none;position:fixed;inset:0;pointer-events:none;user-select:none;touch-action:none}
+canvas[data-mode=play][data-touch] ~ #controls{display:block}
+button,#stick{pointer-events:auto;touch-action:none;background:#10201fdd;color:#fff;border:1px solid #ffffff60;border-radius:14px;font:bold 14px system-ui;min-height:46px}
+button:active,button.held{background:#397e70}
+#stick{position:absolute;bottom:74px;left:5%;width:clamp(94px,24vmin,136px);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;background:#13252477}
+#stick i{border-radius:50%;width:42%;aspect-ratio:1;background:#dcf4dfcc;box-shadow:0 2px 8px #0005}
+#actions{position:absolute;right:4%;bottom:72px;display:grid;grid-template-columns:repeat(2, min(17vw,70px));gap:7px}
+#pause{position:absolute;right:12px;top:max(10px,env(safe-area-inset-top));padding:0 15px}
+#tip{position:absolute;top:12px;left:12px;background:#0c191cd9;border-radius:10px;padding:8px;font-size:13px}
+#bar{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:min(98%,560px);display:flex;gap:2px;pointer-events:auto;overflow:auto;touch-action:pan-x}
+#bar button{flex:1;min-width:38px;font-size:clamp(11px,2.9vw,13px);padding:2px;border-radius:9px;touch-action:pan-x}
+#bar button[aria-pressed=true]{background:#ffe0a1;color:#1a2b25}
+#bar i{display:block;margin:2px auto 3px;height:15px;width:18px;border:1px solid #fff6;border-radius:3px}
+@media(max-width:619px){
+  canvas[data-mode=play]:not([data-touch]) ~ #controls{display:block}
+  canvas:not([data-touch]) ~ #controls > :not(#bar){display:none}
+}
+@media(max-height:320px){#stick,#actions{bottom:60px}#tip{display:none}}
+input{position:absolute;box-sizing:border-box;height:34px;font:16px system-ui;background:#10171a;color:white;border:1px solid #547470;border-radius:6px;padding:0 8px}
+input:focus{outline:2px solid #9ddcc7}
+body:not(:has(canvas[data-mode=lobby])) input{display:none}
+</style>
+<canvas id="game"></canvas>
+<div id="capture">Click the game to control the camera</div>
+<div id="controls">
+  <div id="tip">Drag to look · Double jump to fly</div>
+  <button id="pause" data-code="Escape">Pause</button>
+  <div id="stick" aria-label="Move"><i></i></div>
+  <div id="actions">
+    <button data-code="Space">Jump</button><button data-code="ShiftLeft">Down</button>
+    <button data-code="break">Break</button><button data-code="place">Place</button>
+  </div>
+  <div id="bar" aria-label="Materials"></div>
+</div>
+<output id="status" role="status">Loading VoxWeb…</output>
+<script type="module">
+import './controls.js';
+import init from './nea_web.js';
+import { openStore } from './storage.js';
+const status = document.querySelector('#status');
+const fail = message => { status.textContent = message; };
+window.addEventListener('unhandledrejection', e => {
+  if (e.reason?.name === 'NotAllowedError' && /pointer lock/i.test(e.reason.message)) {
+    e.preventDefault();
+    return;
+  }
+  fail(String(e.reason));
+});
+try {
+  if (!navigator.gpu) throw Error('WebGPU unavailable. Use a WebGPU-capable browser and device.');
+  window.neaStorage = await openStore(window.game, fail, window.localStorage);
+  const response = await fetch('./nea_web_bg.wasm');
+  if (!response.ok) throw Error('Could not load WebAssembly.');
+  await init({module_or_path: await response.arrayBuffer()});
+  fail('');
+} catch (error) {
+  fail('Startup failed. ' + error.message);
+}
+</script>
+</html>

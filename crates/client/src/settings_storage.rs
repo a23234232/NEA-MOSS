@@ -54,7 +54,7 @@ pub fn deserialize(s: &str) -> Option<AppSettings> {
 /// 都返回 None，调用方应回退到 [`AppSettings::default`]。
 pub fn load() -> Option<AppSettings> {
     let window = web_sys::window()?;
-    let storage = window.local_storage().ok().flatten()?;
+    let storage = settings_store(&window).ok().flatten()?;
     let raw = storage.get_item(STORAGE_KEY).ok().flatten()?;
     deserialize(&raw)
 }
@@ -65,7 +65,7 @@ pub fn save(settings: &AppSettings) {
         log::warn!("settings save: no window");
         return;
     };
-    let storage = match window.local_storage() {
+    let storage = match settings_store(&window) {
         Ok(Some(s)) => s,
         _ => {
             log::warn!("settings save: localStorage unavailable");
@@ -128,4 +128,16 @@ mod tests {
         assert_eq!(loaded.mesh_budget_ms, 4.0);
         assert_eq!(loaded.min_action_interval_ms, 100.0);
     }
+}
+
+fn settings_store(
+    window: &web_sys::Window,
+) -> Result<Option<web_sys::Storage>, wasm_bindgen::JsValue> {
+    use wasm_bindgen::JsCast;
+    if cfg!(feature = "moss") {
+        return Ok(Some(
+            js_sys::Reflect::get(window, &"neaStorage".into())?.unchecked_into(),
+        ));
+    }
+    window.local_storage()
 }

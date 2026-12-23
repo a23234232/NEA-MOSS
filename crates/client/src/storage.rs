@@ -104,14 +104,11 @@ impl OpfsStorage {
 
     /// 内部方法：通过 key 打开世界目录
     async fn open_impl_by_key(key: &str) -> Result<Self, StorageError> {
-        let storage = web_sys::window()
-            .ok_or(StorageError::NotSupported)?
-            .navigator()
-            .storage();
+        let storage = manager().ok_or(StorageError::NotSupported)?;
         let root_value = JsFuture::from(storage.get_directory())
             .await
             .map_err(js_error)?;
-        let opfs_root: FileSystemDirectoryHandle = root_value.dyn_into().map_err(js_error)?;
+        let opfs_root: FileSystemDirectoryHandle = handle_cast(root_value)?;
 
         let create_dir = {
             let opts = FileSystemGetDirectoryOptions::new();
@@ -166,7 +163,7 @@ impl OpfsStorage {
     }
 
     pub async fn request_persistence() -> Option<bool> {
-        let storage = web_sys::window()?.navigator().storage();
+        let storage = manager()?;
         let promise = storage.persist().ok()?;
         JsFuture::from(promise).await.ok()?.as_bool()
     }
@@ -382,7 +379,7 @@ impl WorldStorage for OpfsStorage {
 }
 
 pub async fn quota() -> Option<QuotaInfo> {
-    let storage = web_sys::window()?.navigator().storage();
+    let storage = manager()?;
     let estimate = JsFuture::from(storage.estimate().ok()?).await.ok()?;
     let quota = Reflect::get(&estimate, &JsValue::from_str("quota"))
         .ok()?
@@ -395,14 +392,11 @@ pub async fn quota() -> Option<QuotaInfo> {
 
 /// 列出所有已保存的世界（大厅用）
 pub async fn list_saved_worlds() -> Result<Vec<WorldSummary>, StorageError> {
-    let storage = web_sys::window()
-        .ok_or(StorageError::NotSupported)?
-        .navigator()
-        .storage();
+    let storage = manager().ok_or(StorageError::NotSupported)?;
     let root_value = JsFuture::from(storage.get_directory())
         .await
         .map_err(js_error)?;
-    let opfs_root: FileSystemDirectoryHandle = root_value.dyn_into().map_err(js_error)?;
+    let opfs_root: FileSystemDirectoryHandle = handle_cast(root_value)?;
 
     let create_dir = {
         let opts = FileSystemGetDirectoryOptions::new();
@@ -431,14 +425,11 @@ pub async fn storage_overview() -> Result<StorageOverview, StorageError> {
 
 /// 删除指定世界（通过 key）
 pub async fn delete_world_by_key(key: &str) -> Result<(), StorageError> {
-    let storage = web_sys::window()
-        .ok_or(StorageError::NotSupported)?
-        .navigator()
-        .storage();
+    let storage = manager().ok_or(StorageError::NotSupported)?;
     let root_value = JsFuture::from(storage.get_directory())
         .await
         .map_err(js_error)?;
-    let opfs_root: FileSystemDirectoryHandle = root_value.dyn_into().map_err(js_error)?;
+    let opfs_root: FileSystemDirectoryHandle = handle_cast(root_value)?;
 
     let worlds_root = get_dir(&opfs_root, "voxweb", &{
         let opts = FileSystemGetDirectoryOptions::new();
@@ -535,11 +526,11 @@ async fn get_dir(
     name: &str,
     opts: &FileSystemGetDirectoryOptions,
 ) -> Result<FileSystemDirectoryHandle, StorageError> {
-    JsFuture::from(parent.get_directory_handle_with_options(name, opts))
-        .await
-        .map_err(js_error)?
-        .dyn_into()
-        .map_err(js_error)
+    handle_cast(
+        JsFuture::from(parent.get_directory_handle_with_options(name, opts))
+            .await
+            .map_err(js_error)?,
+    )
 }
 
 async fn get_file(
@@ -549,11 +540,11 @@ async fn get_file(
 ) -> Result<FileSystemFileHandle, StorageError> {
     let opts = FileSystemGetFileOptions::new();
     opts.set_create(create);
-    JsFuture::from(parent.get_file_handle_with_options(name, &opts))
-        .await
-        .map_err(js_error)?
-        .dyn_into()
-        .map_err(js_error)
+    handle_cast(
+        JsFuture::from(parent.get_file_handle_with_options(name, &opts))
+            .await
+            .map_err(js_error)?,
+    )
 }
 
 async fn load_world_record(
@@ -716,11 +707,11 @@ async fn write_bytes_file(
     bytes: &[u8],
 ) -> Result<(), StorageError> {
     let handle = get_file(dir, name, true).await?;
-    let stream: FileSystemWritableFileStream = JsFuture::from(handle.create_writable())
-        .await
-        .map_err(js_error)?
-        .dyn_into()
-        .map_err(js_error)?;
+    let stream: FileSystemWritableFileStream = handle_cast(
+        JsFuture::from(handle.create_writable())
+            .await
+            .map_err(js_error)?,
+    )?;
     JsFuture::from(stream.write_with_u8_array(bytes).map_err(js_error)?)
         .await
         .map_err(js_error)?;
@@ -824,5 +815,24 @@ mod tests {
         assert_eq!(format_storage_bytes(12 * 1024), "12.0 KB");
         assert_eq!(format_storage_bytes(100 * 1024), "0.1 MB");
         assert_eq!(format_storage_bytes(12 * 1024 * 1024), "12.0 MB");
+    }
+}
+
+// MOSS supplies structural handles backed by its asynchronous save API.
+fn manager() -> Option<web_sys::StorageManager> {
+    let window = web_sys::window()?;
+    if cfg!(feature = "moss") {
+        return Reflect::get(&window, &"neaStorage".into())
+            .ok()
+            .map(JsCast::unchecked_into);
+    }
+    Some(window.navigator().storage())
+}
+
+fn handle_cast<T: JsCast>(value: JsValue) -> Result<T, StorageError> {
+    if cfg!(feature = "moss") {
+        Ok(value.unchecked_into())
+    } else {
+        value.dyn_into().map_err(js_error)
     }
 }

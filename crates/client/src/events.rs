@@ -29,7 +29,9 @@ pub(super) fn install_event_listeners(
                     paused: false,
                     chat_open: false,
                 } => {
-                    canvas_clone.request_pointer_lock();
+                    if !cfg!(feature = "moss") || !canvas_clone.has_attribute("data-touch") {
+                        canvas_clone.request_pointer_lock();
+                    }
                 }
                 AppState::InGame {
                     paused: true,
@@ -44,7 +46,9 @@ pub(super) fn install_event_listeners(
                     };
                     a.request_pointer_lock_next = false;
                     a.input.borrow_mut().clear_held();
-                    canvas_clone.request_pointer_lock();
+                    if !cfg!(feature = "moss") || !canvas_clone.has_attribute("data-touch") {
+                        canvas_clone.request_pointer_lock();
+                    }
                 }
                 _ => {}
             }
@@ -171,7 +175,7 @@ pub(super) fn install_event_listeners(
                     .borrow_mut()
                     .push(egui::Event::PointerMoved(egui::pos2(
                         e.client_x() as f32,
-                        e.client_y() as f32,
+                        menu_y(&e),
                     )));
             }
         });
@@ -204,7 +208,7 @@ pub(super) fn install_event_listeners(
                 egui_events_clone
                     .borrow_mut()
                     .push(egui::Event::PointerButton {
-                        pos: egui::pos2(e.client_x() as f32, e.client_y() as f32),
+                        pos: egui::pos2(e.client_x() as f32, menu_y(&e)),
                         button,
                         pressed: true,
                         modifiers: egui::Modifiers::default(),
@@ -235,7 +239,7 @@ pub(super) fn install_event_listeners(
                 egui_events_clone
                     .borrow_mut()
                     .push(egui::Event::PointerButton {
-                        pos: egui::pos2(e.client_x() as f32, e.client_y() as f32),
+                        pos: egui::pos2(e.client_x() as f32, menu_y(&e)),
                         button,
                         pressed: false,
                         modifiers: egui::Modifiers::default(),
@@ -437,4 +441,12 @@ fn map_key(code: &str) -> Option<winit::keyboard::KeyCode> {
         "Digit9" => KeyCode::Digit9,
         _ => return None,
     })
+}
+
+fn menu_y(event: &web_sys::MouseEvent) -> f32 {
+    if cfg!(feature = "moss") {
+        event.page_y() as f32
+    } else {
+        event.client_y() as f32
+    }
 }

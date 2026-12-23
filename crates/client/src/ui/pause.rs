@@ -45,7 +45,15 @@ pub fn draw_pause_menu(ctx: &egui::Context, settings: &mut AppSettings) -> Pause
         .collapsible(false)
         .frame(theme::panel_frame())
         .show(ctx, |ui| {
-            ui.set_width(360.0);
+            let narrow = cfg!(feature = "moss") && ctx.content_rect().width() < 420.0;
+            ui.set_width(if narrow {
+                (ctx.content_rect().width() - 56.0).clamp(240.0, 360.0)
+            } else {
+                360.0
+            });
+            if narrow {
+                ui.spacing_mut().button_padding.x = 5.0;
+            }
             // FOV：30°–110°，超广角到长焦的常用范围。
             ui.add(egui::Slider::new(&mut settings.fov_degrees, 30.0..=110.0).text("FOV (°)"));
 
@@ -67,27 +75,34 @@ pub fn draw_pause_menu(ctx: &egui::Context, settings: &mut AppSettings) -> Pause
 
             // 远端玩家位置插值延迟：50/100/150 ms 三档单选。
             // 数值越大越平滑但越滞后；推荐 100ms（典型 RTT + 抖动余量）。
-            ui.horizontal(|ui| {
-                ui.label("Interpolation Delay:");
-                ui.radio_value(&mut settings.interp_delay_ms, 50.0, "50ms");
-                ui.radio_value(&mut settings.interp_delay_ms, 100.0, "100ms");
-                ui.radio_value(&mut settings.interp_delay_ms, 150.0, "150ms");
-            });
+            let compact = cfg!(feature = "moss") && ctx.content_rect().height() < 460.0;
+            if !compact {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(if narrow {
+                        "Delay:"
+                    } else {
+                        "Interpolation Delay:"
+                    });
+                    ui.radio_value(&mut settings.interp_delay_ms, 50.0, "50ms");
+                    ui.radio_value(&mut settings.interp_delay_ms, 100.0, "100ms");
+                    ui.radio_value(&mut settings.interp_delay_ms, 150.0, "150ms");
+                });
 
-            ui.checkbox(&mut settings.show_stats, "Show Stats");
+                ui.checkbox(&mut settings.show_stats, "Show Stats");
+            }
             ui.checkbox(&mut settings.depth_prepass_enabled, "Depth Pre-Pass");
             ui.add(
                 egui::Slider::new(&mut settings.chunk_cache_capacity, 512..=10_000)
                     .text("Chunk Cache"),
             );
 
-            ui.add_space(20.0);
+            ui.add_space(if compact { 2.0 } else { 20.0 });
 
             // 底部动作按钮：继续游戏 / 退出到大厅。
             // 注意：实际的 pointer lock 请求需要在用户手势同步发起，
             // 这里只返回 Action，由调用方在同一帧的事件处理路径中调用
             // canvas.request_pointer_lock()。
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if ui.add(theme::secondary_button("Save Now")).clicked() {
                     action = PauseAction::SaveNow;
                 }

@@ -50,6 +50,8 @@ pub(super) struct HudData {
     pub(super) yaw_deg: f32,
     pub(super) pitch_deg: f32,
     pub(super) pointer_locked: bool,
+    pub(super) touch: bool,
+    pub(super) compact: bool,
     pub(super) loaded_chunks: usize,
     pub(super) mesh_pending: usize,
     pub(super) mode: CameraMode,
@@ -75,7 +77,7 @@ pub(super) struct HudData {
 
 pub(super) fn draw_hud(ctx: &egui::Context, data: HudData) {
     // 左上角 stat（show_stats 关闭时跳过；准星 / hotbar / 提示栏照常显示）
-    if data.show_stats {
+    if data.show_stats && !data.compact {
         egui::Area::new(egui::Id::new("hud_topleft"))
             .anchor(egui::Align2::LEFT_TOP, egui::vec2(12.0, 12.0))
             .show(ctx, |ui| {
@@ -254,7 +256,11 @@ pub(super) fn draw_hud(ctx: &egui::Context, data: HudData) {
             );
         });
 
-    egui::Area::new(egui::Id::new("hud_hint"))
+    if data.touch || (data.compact && ctx.content_rect().width() < 620.0) {
+        return;
+    }
+    if !data.compact {
+        egui::Area::new(egui::Id::new("hud_hint"))
         .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -80.0))
         .show(ctx, |ui| {
             let msg = if data.pointer_locked {
@@ -269,7 +275,7 @@ pub(super) fn draw_hud(ctx: &egui::Context, data: HudData) {
                 );
             });
         });
-
+    }
     egui::Area::new(egui::Id::new("hud_hotbar"))
         .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -16.0))
         .show(ctx, |ui| {

@@ -104,6 +104,8 @@ fn resolve_display_name(state: &LobbyState) -> String {
 /// 绘制大厅 UI。返回触发的动作（点击按钮时）。
 pub fn draw_lobby(ctx: &egui::Context, state: &mut LobbyState) -> Option<LobbyAction> {
     let mut action = None;
+    #[cfg(feature = "moss")]
+    let mut seed_visible = false;
 
     // 主面板
     #[allow(deprecated)]
@@ -111,7 +113,12 @@ pub fn draw_lobby(ctx: &egui::Context, state: &mut LobbyState) -> Option<LobbyAc
         ui.add_space(42.0);
         ui.vertical_centered(|ui| {
             theme::panel_frame().show(ui, |ui| {
-                ui.set_width(560.0);
+                let width = if cfg!(feature = "moss") {
+                    (ctx.content_rect().width() - 60.0).clamp(240.0, 560.0)
+                } else {
+                    560.0
+                };
+                ui.set_width(width);
                 ui.vertical_centered(|ui| {
                     ui.heading(egui::RichText::new("VoxWeb").size(48.0).color(theme::TEXT));
                     ui.add_space(8.0);
@@ -122,12 +129,13 @@ pub fn draw_lobby(ctx: &egui::Context, state: &mut LobbyState) -> Option<LobbyAc
                     // —— 昵称输入（Phase 6）——
                     // 放在所有进入游戏按钮上方，让用户先确定身份再选模式。
                     ui.horizontal(|ui| {
-                        ui.add_space(120.0);
+                        ui.add_space(((width - 320.0) * 0.5).max(0.0));
                         ui.label(egui::RichText::new("Nickname:").color(theme::MUTED));
-                        ui.add(
-                            egui::TextEdit::singleline(&mut state.display_name)
-                                .desired_width(220.0)
-                                .hint_text("Player"),
+                        lobby_field(
+                            ui,
+                            &mut state.display_name,
+                            220.0_f32.min(width - 100.0),
+                            "Player",
                         );
                     });
 
@@ -157,64 +165,65 @@ pub fn draw_lobby(ctx: &egui::Context, state: &mut LobbyState) -> Option<LobbyAc
 
                     ui.add_space(20.0);
 
-                    // —— Room ID 输入 ——
-                    ui.horizontal(|ui| {
-                        ui.add_space(120.0);
-                        ui.label(egui::RichText::new("Room ID").color(theme::MUTED));
-                        ui.add(
-                            egui::TextEdit::singleline(&mut state.room_id_input)
-                                .desired_width(160.0)
-                                .hint_text("e.g. abc123"),
-                        );
-                    });
+                    if !cfg!(feature = "moss") {
+                        // —— Room ID 输入 ——
+                        ui.horizontal(|ui| {
+                            ui.add_space(120.0);
+                            ui.label(egui::RichText::new("Room ID").color(theme::MUTED));
+                            ui.add(
+                                egui::TextEdit::singleline(&mut state.room_id_input)
+                                    .desired_width(160.0)
+                                    .hint_text("e.g. abc123"),
+                            );
+                        });
 
-                    ui.add_space(8.0);
+                        ui.add_space(8.0);
 
-                    // —— Create / Join 按钮 ——
-                    ui.horizontal(|ui| {
-                        ui.add_space(120.0);
-                        let create = theme::secondary_button("Create Room")
-                            .min_size(egui::vec2(120.0, 36.0));
-                        if ui.add(create).clicked() {
-                            let room_id = state.room_id_input.trim().to_string();
-                            let seed = if let Some(key) = &state.selected_save {
-                                // 从存档 key 获取 seed
-                                crate::storage::seed_from_key(key)
-                            } else {
-                                // New World：从输入框获取或随机生成；解析失败时提示用户
-                                match parse_seed(&state.seed_input) {
-                                    Ok(s) => s,
-                                    Err(e) => {
-                                        state.error_message = Some(e);
-                                        return;
+                        // —— Create / Join 按钮 ——
+                        ui.horizontal(|ui| {
+                            ui.add_space(120.0);
+                            let create = theme::secondary_button("Create Room")
+                                .min_size(egui::vec2(120.0, 36.0));
+                            if ui.add(create).clicked() {
+                                let room_id = state.room_id_input.trim().to_string();
+                                let seed = if let Some(key) = &state.selected_save {
+                                    // 从存档 key 获取 seed
+                                    crate::storage::seed_from_key(key)
+                                } else {
+                                    // New World：从输入框获取或随机生成；解析失败时提示用户
+                                    match parse_seed(&state.seed_input) {
+                                        Ok(s) => s,
+                                        Err(e) => {
+                                            state.error_message = Some(e);
+                                            return;
+                                        }
                                     }
-                                }
-                            };
-                            let display_name = resolve_display_name(state);
-                            state.error_message = None;
-                            action = Some(LobbyAction::CreateRoom {
-                                room_id,
-                                seed,
-                                display_name,
-                            });
-                        }
-                        let join =
-                            theme::primary_button("Join Room").min_size(egui::vec2(120.0, 36.0));
-                        if ui.add(join).clicked() {
-                            let room_id = state.room_id_input.trim().to_string();
-                            if let Err(msg) = validate_room_id(&room_id) {
-                                state.error_message = Some(msg);
-                            } else {
+                                };
                                 let display_name = resolve_display_name(state);
                                 state.error_message = None;
-                                action = Some(LobbyAction::JoinRoom {
+                                action = Some(LobbyAction::CreateRoom {
                                     room_id,
+                                    seed,
                                     display_name,
                                 });
                             }
-                        }
-                    });
-
+                            let join = theme::primary_button("Join Room")
+                                .min_size(egui::vec2(120.0, 36.0));
+                            if ui.add(join).clicked() {
+                                let room_id = state.room_id_input.trim().to_string();
+                                if let Err(msg) = validate_room_id(&room_id) {
+                                    state.error_message = Some(msg);
+                                } else {
+                                    let display_name = resolve_display_name(state);
+                                    state.error_message = None;
+                                    action = Some(LobbyAction::JoinRoom {
+                                        room_id,
+                                        display_name,
+                                    });
+                                }
+                            }
+                        });
+                    }
                     // —— 提示信息：自动生成的房间号 / 错误 ——
                     if let Some(room) = &state.last_generated_room {
                         ui.add_space(6.0);
@@ -302,7 +311,14 @@ pub fn draw_lobby(ctx: &egui::Context, state: &mut LobbyState) -> Option<LobbyAc
                             if avail > content_w {
                                 ui.add_space((avail - content_w) / 2.0);
                             }
-                            let radio = egui::RadioButton::new(is_selected, &world_label);
+                            let radio = egui::RadioButton::new(
+                                is_selected,
+                                if width < 295.0 {
+                                    &time_str
+                                } else {
+                                    &world_label
+                                },
+                            );
                             if ui.add(radio).clicked() {
                                 action = Some(LobbyAction::SelectSave {
                                     key: Some(world.key.clone()),
@@ -339,12 +355,16 @@ pub fn draw_lobby(ctx: &egui::Context, state: &mut LobbyState) -> Option<LobbyAc
                             .default_open(false)
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
-                                    ui.label("Seed (u64, blank = random):");
-                                    ui.add(
-                                        egui::TextEdit::singleline(&mut state.seed_input)
-                                            .desired_width(180.0)
-                                            .hint_text("e.g. 1234567"),
-                                    );
+                                    ui.label(if width < 420.0 {
+                                        "Seed:"
+                                    } else {
+                                        "Seed (u64, blank = random):"
+                                    });
+                                    #[cfg(feature = "moss")]
+                                    {
+                                        seed_visible = true;
+                                    }
+                                    lobby_field(ui, &mut state.seed_input, 180.0, "e.g. 1234567");
                                 });
                             });
                     }
@@ -353,6 +373,10 @@ pub fn draw_lobby(ctx: &egui::Context, state: &mut LobbyState) -> Option<LobbyAc
         });
     });
 
+    #[cfg(feature = "moss")]
+    if !seed_visible {
+        moss_field(true, "", 0.0, 0.0, 0.0);
+    }
     // 底部版本提示
     egui::Area::new(egui::Id::new("lobby_version"))
         .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -12.0))
@@ -378,7 +402,11 @@ pub fn draw_connecting(
         ui.add_space(96.0);
         ui.vertical_centered(|ui| {
             theme::panel_frame().show(ui, |ui| {
-                ui.set_width(480.0);
+                ui.set_width(if cfg!(feature = "moss") {
+                    (ctx.content_rect().width() - 60.0).clamp(240.0, 480.0)
+                } else {
+                    480.0
+                });
                 ui.vertical_centered(|ui| {
                     let title = match mode {
                         GameMode::Host => format!("Hosting room {room_id}…"),
@@ -520,4 +548,31 @@ mod tests {
         assert!(validate_room_id(&id).is_ok(), "got {id}");
         assert_eq!(id.len(), 6);
     }
+}
+
+#[cfg(feature = "moss")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = window, js_name = neaField)]
+    fn moss_field(seed: bool, value: &str, x: f32, y: f32, width: f32) -> String;
+}
+
+fn lobby_field(ui: &mut egui::Ui, value: &mut String, width: f32, hint: &str) {
+    #[cfg(feature = "moss")]
+    {
+        let (_, rect) = ui.allocate_space(egui::vec2(width, 32.0));
+        *value = moss_field(
+            hint != "Player",
+            value,
+            rect.left(),
+            rect.top(),
+            rect.width(),
+        );
+    }
+    #[cfg(not(feature = "moss"))]
+    ui.add(
+        egui::TextEdit::singleline(value)
+            .desired_width(width)
+            .hint_text(hint),
+    );
 }
