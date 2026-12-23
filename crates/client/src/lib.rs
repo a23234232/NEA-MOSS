@@ -826,7 +826,7 @@ fn start_single_player(
     );
 
     let settings = settings_storage::load().unwrap_or_default();
-    let mut game = Game::new_local(seed, settings, display_name);
+    let mut game = Game::new_local(seed, save_key, settings, display_name);
 
     // 相机 yaw/pitch 用默认值（physics 驱动 position）
     game.camera.position = game.physics.eye_position();
@@ -917,7 +917,7 @@ fn start_host(
     );
 
     let settings = settings_storage::load().unwrap_or_default();
-    let game_result = Game::new_host(seed, settings, &url, room_id, display_name);
+    let game_result = Game::new_host(seed, save_key, settings, &url, room_id, display_name);
     let mut a = app.borrow_mut();
     match game_result {
         Ok(mut game) => {

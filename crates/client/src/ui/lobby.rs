@@ -122,7 +122,14 @@ pub fn draw_lobby(ctx: &egui::Context, state: &mut LobbyState) -> Option<LobbyAc
                 ui.vertical_centered(|ui| {
                     ui.heading(egui::RichText::new("VoxWeb").size(48.0).color(theme::TEXT));
                     ui.add_space(8.0);
-                    ui.colored_label(theme::MUTED, "Browser Voxel Sandbox");
+                    ui.colored_label(
+                        theme::MUTED,
+                        if crate::storage::uses_flat_terrain(state.selected_save.as_deref()) {
+                            "Flat World  ·  16 × 16 Grid"
+                        } else {
+                            "Classic Hills"
+                        },
+                    );
 
                     ui.add_space(40.0);
 
@@ -279,7 +286,7 @@ pub fn draw_lobby(ctx: &egui::Context, state: &mut LobbyState) -> Option<LobbyAc
 
                     // New World 选项（默认选中）
                     let is_new_world = state.selected_save.is_none();
-                    let radio = egui::RadioButton::new(is_new_world, "New World");
+                    let radio = egui::RadioButton::new(is_new_world, "New Flat World");
                     if ui.add(radio).clicked() {
                         action = Some(LobbyAction::SelectSave { key: None });
                     }

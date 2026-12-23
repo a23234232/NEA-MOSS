@@ -458,14 +458,20 @@ pub async fn delete_world_by_key(key: &str) -> Result<(), StorageError> {
     Ok(())
 }
 
-/// 生成世界目录 key：`<created_at_s>__<seed>`（秒级时间戳 + seed）
-pub fn make_world_key(created_at_s: u64, seed: u64) -> String {
-    format!("{created_at_s}__{seed}")
+// The generator must be known before the first snapshot, before async file I/O.
+// Unmarked saves predate flat plots and must keep their original terrain.
+const FLAT_PREFIX: &str = "flat1_";
+
+pub fn uses_flat_terrain(save_key: Option<&str>) -> bool {
+    save_key.is_none_or(|key| key.starts_with(FLAT_PREFIX))
 }
 
-/// 解析 world_key 为 (created_at_s, seed)
-/// 格式: `<created_at_s>__<seed>`，如 `1746000000__1234567890`
+pub fn make_world_key(created_at_s: u64, seed: u64) -> String {
+    format!("{FLAT_PREFIX}{created_at_s}__{seed}")
+}
+
 pub fn parse_world_key(key: &str) -> Option<(u64, u64)> {
+    let key = key.strip_prefix(FLAT_PREFIX).unwrap_or(key);
     let (ts_str, seed_str) = key.split_once("__")?;
     let ts = ts_str.parse::<u64>().ok()?;
     let seed = seed_str.parse::<u64>().ok()?;
@@ -785,12 +791,14 @@ mod tests {
 
     #[test]
     fn world_key_format() {
-        // 新格式: <timestamp_s>__<seed>
-        assert_eq!(make_world_key(1000, 7), "1000__7");
-        assert_eq!(
-            make_world_key(1746000000, 1234567890),
-            "1746000000__1234567890"
-        );
+        assert!(uses_flat_terrain(None));
+        let key = make_world_key(1000, 7);
+        assert_eq!(key, "flat1_1000__7");
+        assert!(uses_flat_terrain(Some(&key)));
+        assert!(!uses_flat_terrain(Some("1000__7")));
+        assert_eq!(parse_world_key("1000__7"), Some((1000, 7)));
+        assert_eq!(parse_world_key("flat1_bad__7"), None);
+        assert_eq!(parse_world_key("flat2_1000__7"), None);
     }
 
     #[test]

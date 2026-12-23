@@ -22,5 +22,7 @@ explicit privacy, provenance, and third-party asset boundaries.
 - Prefer focused root-cause changes and focused regression tests.
 - Validate external input, network responses, and local asset paths.
 - Run cargo fmt, relevant tests, and the wasm32 check before publication.
-- Do not commit, push, rewrite history, or change remotes without explicit user
-  approval.
+- Unless the user asks otherwise, commit validated task changes and push the
+  current branch to its configured upstream. Leave unrelated changes alone.
+- Rewriting history, force-pushing, changing remotes, and publishing to MOSS
+  require separate explicit user approval.

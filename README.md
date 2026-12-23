@@ -27,6 +27,14 @@ Compatibility is still incomplete. Dynamic sky resources, full foot planting,
 all historical script APIs, and production multiplayer deployment remain active
 work.
 
+## Building worlds
+
+New single-player and hosted worlds start on a flat stone floor at Y=100.
+Flush stone-brick lines mark each 16 × 16 plot. The lines can be removed
+like other blocks. Seeds identify worlds but do not change the flat floor.
+Existing hill saves keep their original seeded terrain, including in areas
+that have never been visited.
+
 ## Requirements
 
 - Rust 1.96.0

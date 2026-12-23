@@ -344,12 +344,25 @@ pub struct Game {
     pub free_object_state_at_ms: HashMap<voxweb_core::ObjectID, f64>,
 }
 
+fn server_for_save(seed: u64, save_key: Option<&str>) -> Rc<RefCell<Server>> {
+    let mut server = Server::new(seed);
+    if crate::storage::uses_flat_terrain(save_key) {
+        server.world.terrain = voxweb_server::terrain::TerrainGenerator::flat();
+    }
+    Rc::new(RefCell::new(server))
+}
+
 impl Game {
     /// 启动一个单机游戏：创建 Server + 配对 NetEndpoint + 初始相机/物理。
     /// Phase 5：构造时立即调 `server.add_player(display_name)` 把 Host 本人入表，
     /// 丢弃随之产生的初始 outbox（Welcome/PeerJoined/FieldSnapshot — 对自己冗余）。
-    pub fn new_local(seed: u64, settings: AppSettings, display_name: &str) -> Self {
-        let server = Rc::new(RefCell::new(Server::new(seed)));
+    pub fn new_local(
+        seed: u64,
+        save_key: Option<&str>,
+        settings: AppSettings,
+        display_name: &str,
+    ) -> Self {
+        let server = server_for_save(seed, save_key);
         let eid = {
             let mut s = server.borrow_mut();
             s.set_host_render_distance(settings.render_distance);
@@ -378,12 +391,13 @@ impl Game {
     /// Phase 5：与 Local 同样调 add_player；额外把 eid 注册给 net 端做后续路由。
     pub fn new_host(
         seed: u64,
+        save_key: Option<&str>,
         settings: AppSettings,
         signaling_url: &str,
         room_id: &str,
         display_name: &str,
     ) -> Result<Self, NetError> {
-        let server = Rc::new(RefCell::new(Server::new(seed)));
+        let server = server_for_save(seed, save_key);
         let eid = {
             let mut s = server.borrow_mut();
             s.set_host_render_distance(settings.render_distance);
@@ -455,7 +469,7 @@ impl Game {
             fov: settings.fov_degrees.to_radians(),
             ..Camera::default()
         };
-        let physics = LocalPhysics::new(Vec3::new(8.0, 100.0, 8.0));
+        let physics = LocalPhysics::new(voxweb_server::DEFAULT_SPAWN);
         let render_distance = settings.render_distance;
         let mut interp = PlayerInterp::new();
         interp.set_delay_ms(settings.interp_delay_ms as f64);
@@ -542,6 +556,28 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unseen_chunks_use_the_generator_of_the_original_save() {
+        let pos = voxweb_core::ChunkPos::new(-12, 7);
+        let generate = |key| {
+            let server = server_for_save(42, key);
+            let mut server = server.borrow_mut();
+            server.world.ensure_chunk_generated(pos);
+            server.world.field_chunks[&pos].to_chunk().blocks
+        };
+        let key = crate::storage::make_world_key(1000, 42);
+        let fresh = generate(None);
+        assert_eq!(fresh, generate(Some(&key)));
+        let old = generate(Some("1000__42"));
+        assert_ne!(fresh, old);
+        assert_eq!(
+            old,
+            voxweb_server::terrain::TerrainGenerator::new(42)
+                .generate_chunk(pos)
+                .blocks
+        );
+    }
 
     #[test]
     fn frame_clock_consume_60hz() {
