@@ -57,8 +57,11 @@ the local signaling URL in `start.html` with the public WebSocket endpoint.
     cargo test --workspace
     cargo check --workspace --target wasm32-unknown-unknown
 
-CI runs formatting, native tests, WASM checks, and a release web build. Tagged
-versions publish the compiled web bundle as a GitHub Release artifact.
+CI builds both the Trunk web bundle and the [offline MOSS package](tools/moss/README.md)
+on pull requests and pushes to main. To build just the MOSS ZIP, run **Actions →
+MOSS → Run workflow**. Download the VoxWeb-MOSS artifact and extract the outer
+archive once to obtain VoxWeb-MOSS.zip. Tags matching `v*` attach the ZIP and
+the web tarball to a GitHub Release. Publishing to PICKCAT remains manual.
 
 ## Local third-party assets
 

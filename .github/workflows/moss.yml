@@ -1,0 +1,46 @@
+name: MOSS
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.96.0
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Test storage and check the MOSS client
+        run: |
+          node --test tools/moss/storage.test.mjs
+          cargo check --locked --workspace --features moss --target wasm32-unknown-unknown
+      - name: Install wasm-bindgen matching Cargo.lock
+        env:
+          BINDGEN_VERSION: '0.2.120'
+          BINDGEN_SHA256: ceb6f0b9fea9d2868f258215a1d7f86a4c28330a0d64432cc7d53674618772d6
+        run: |
+          cd "$RUNNER_TEMP"
+          bundle="wasm-bindgen-$BINDGEN_VERSION-x86_64-unknown-linux-musl"
+          curl -fsSL --retry 3 "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$BINDGEN_VERSION/$bundle.tar.gz" -o bindgen.tar.gz
+          echo "$BINDGEN_SHA256  bindgen.tar.gz" | sha256sum -c -
+          tar -xzf bindgen.tar.gz "$bundle/wasm-bindgen"
+          echo "WASM_BINDGEN=$RUNNER_TEMP/$bundle/wasm-bindgen" >> "$GITHUB_ENV"
+      - name: Build and validate the offline ZIP
+        run: |
+          python3 tools/moss/package.py
+          npm exec --yes --package=@pickcat/moss-cli@0.19.3 -- moss check dist/VoxWeb-MOSS.zip --permissions=wasm,pointerLock --json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VoxWeb-MOSS
+          path: dist/VoxWeb-MOSS.zip
+          if-no-files-found: error
+          compression-level: 0
